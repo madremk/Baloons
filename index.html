@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Happy Birthday - Animated Celebration</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    body {
+      overflow: hidden;
+      background: #0a0a1a;
+      font-family: 'Verdana', sans-serif;
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    /* subtle overlay message (optional decorative) */
+    .message-overlay {
+      position: absolute;
+      bottom: 20px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      pointer-events: none;
+      z-index: 10;
+      font-size: 13px;
+      color: rgba(255,255,240,0.5);
+      font-family: 'Verdana', sans-serif;
+      letter-spacing: 1px;
+      text-shadow: 0 0 4px rgba(0,0,0,0.5);
+    }
+
+    @media (max-width: 600px) {
+      .message-overlay {
+        font-size: 10px;
+        bottom: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="birthdayCanvas"></canvas>
+<div class="message-overlay">✨ enjoy the magic ✨</div>
+
+<script>
+  (function(){
+    // ---------- CONFIGURATION ----------
+    const opts = {
+      // change the text in here //
+      strings: ["HAPPY", "BIRTHDAY!", "to You"],
+      charSize: 30,
+      charSpacing: 35,
+      lineHeight: 40,
+
+      // center will be dynamically set
+      cx: 0,
+      cy: 0,
+
+      fireworkPrevPoints: 10,
+      fireworkBaseLineWidth: 5,
+      fireworkAddedLineWidth: 8,
+      fireworkSpawnTime: 200,
+      fireworkBaseReachTime: 30,
+      fireworkAddedReachTime: 30,
+      fireworkCircleBaseSize: 20,
+      fireworkCircleAddedSize: 10,
+      fireworkCircleBaseTime: 30,
+      fireworkCircleAddedTime: 30,
+      fireworkCircleFadeBaseTime: 10,
+      fireworkCircleFadeAddedTime: 5,
+      fireworkBaseShards: 5,
+      fireworkAddedShards: 5,
+      fireworkShardPrevPoints: 3,
+      fireworkShardBaseVel: 4,
+      fireworkShardAddedVel: 2,
+      fireworkShardBaseSize: 3,
+      fireworkShardAddedSize: 3,
+      gravity: 0.1,
+      upFlow: -0.1,
+      letterContemplatingWaitTime: 360,
+      balloonSpawnTime: 20,
+      balloonBaseInflateTime: 10,
+      balloonAddedInflateTime: 10,
+      balloonBaseSize: 20,
+      balloonAddedSize: 20,
+      balloonBaseVel: 0.4,
+      balloonAddedVel: 0.4,
+      balloonBaseRadian: -(Math.PI / 2 - 0.5),
+      balloonAddedRadian: -1,
+    };
+
+    // DOM elements
+    const canvas = document.getElementById('birthdayCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // dimensions globals
+    let w, h, hw, hh;
+    let letters = [];
+    let animationId = null;
+    let Tau = Math.PI * 2;
+    let TauQuarter = Tau / 4;
+
+    // helper: update canvas size and recenter
+    function resizeCanvas() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      hw = w / 2;
+      hh = h / 2;
+      ctx.font = opts.charSize + "px Verdana";
+      
+      // update center references for letters if needed (reset letters after resize to avoid glitches)
+      if (letters.length > 0) {
+        // recalc positions of letters based on new center and dimensions
+        recalcLetterPositions();
+      }
+    }
+
+    // recalc positions after resize or init
+    function recalcLetterPositions() {
+      const totalWidth = opts.charSpacing * Math.max(opts.strings[0].length, opts.strings[1].length);
+      const newLetters = [];
+      for (let i = 0; i < opts.strings.length; ++i) {
+        const str = opts.strings[i];
+        for (let j = 0; j < str.length; ++j) {
+          const x = j * opts.charSpacing + opts.charSpacing / 2 - (str.length * opts.charSize) / 2;
+          const y = i * opts.lineHeight + opts.lineHeight / 2 - (opts.strings.length * opts.lineHeight) / 2;
+          // find existing letter by char and index if we want to preserve state? better to rebuild fresh on resize.
+          // to avoid animation jump, we keep existing letters and just update x,y? but phase might shift.
+          // Simpler: reinitialize everything smoothly when resize happens? 
+          // For seamless feel, we reset all letters preserving original phase? but resetting makes it clean.
+          // Let's rebuild letters entirely to match new dimensions, but keep animation smooth (resets each letter to firework phase)
+          // That's okay because it restarts the whole performance, but it's not jarring.
+        }
+      }
+      // fully regenerate letters to match new size & position
+      regenerateLetters();
+    }
+
+    function regenerateLetters() {
+      letters = [];
+      const totalHeight = opts.lineHeight * opts.strings.length;
+      const startYOffset = -totalHeight / 2;
+      
+      for (let i = 0; i < opts.strings.length; ++i) {
+        const line = opts.strings[i];
+        const lineWidthTotal = line.length * opts.charSpacing;
+        const startXOffset = -lineWidthTotal / 2;
+        
+        for (let j = 0; j < line.length; ++j) {
+          const char = line[j];
+          const x = startXOffset + j * opts.charSpacing + opts.charSpacing / 2;
+          const y = startYOffset + i * opts.lineHeight + opts.lineHeight / 2;
+          letters.push(new Letter(char, x, y));
+        }
+      }
+    }
+
+    // ----- Letter Class -----
+    function Letter(char, x, y) {
+      this.char = char;
+      this.x = x;
+      this.y = y;
+      this.dx = -ctx.measureText(char).width / 2;
+      this.dy = +opts.charSize / 2;
+      this.fireworkDy = this.y - hh;
+      
+      const totalWidthCalc = opts.charSpacing * Math.max(opts.strings[0].length, opts.strings[1].length);
+      let hue = ((x + totalWidthCalc/2) / totalWidthCalc) * 360;
+      if (isNaN(hue)) hue = 200;
+      this.color = `hsl(${hue}, 80%, 50%)`;
+      this.lightAlphaColor = `hsla(${hue}, 80%, light%, alp)`;
+      this.lightColor = `hsl(${hue}, 80%, light%)`;
+      this.alphaColor = `hsla(${hue}, 80%, 50%, alp)`;
+      
+      this.reset();
+    }
+    
+    Letter.prototype.reset = function () {
+      this.phase = "firework";
+      this.tick = 0;
+      this.spawned = false;
+      this.spawningTime = (opts.fireworkSpawnTime * Math.random()) | 0;
+      this.reachTime = (opts.fireworkBaseReachTime + opts.fireworkAddedReachTime * Math.random()) | 0;
+      this.lineWidth = opts.fireworkBaseLineWidth + opts.fireworkAddedLineWidth * Math.random();
+      this.prevPoints = [[0, hh, 0]];
+      // reset extra states
+      this.circleFinalSize = null;
+      this.circleCompleteTime = null;
+      this.circleCreating = false;
+      this.circleFading = false;
+      this.shards = [];
+      this.tick2 = 0;
+      // balloon
+      this.spawning = false;
+      this.inflating = false;
+      this.vx = 0;
+      this.vy = 0;
+      this.cx = 0;
+      this.cy = 0;
+      this.size = 0;
+    };
+    
+    Letter.prototype.step = function () {
+      if (this.phase === "firework") {
+        if (!this.spawned) {
+          ++this.tick;
+          if (this.tick >= this.spawningTime) {
+            this.tick = 0;
+            this.spawned = true;
+          }
+        } else {
+          ++this.tick;
+          const linearProportion = this.tick / this.reachTime;
+          const armonicProportion = Math.sin(linearProportion * TauQuarter);
+          const xCurr = linearProportion * this.x;
+          const yCurr = hh + armonicProportion * this.fireworkDy;
+          
+          if (this.prevPoints.length > opts.fireworkPrevPoints) this.prevPoints.shift();
+          this.prevPoints.push([xCurr, yCurr, linearProportion * this.lineWidth]);
+          
+          const lineWidthProportion = 1 / (this.prevPoints.length - 1);
+          for (let i = 1; i < this.prevPoints.length; ++i) {
+            const point = this.prevPoints[i];
+            const point2 = this.prevPoints[i-1];
+            ctx.strokeStyle = this.alphaColor.replace("alp", (i / this.prevPoints.length).toString());
+            ctx.lineWidth = point[2] * lineWidthProportion * i;
+            ctx.beginPath();
+            ctx.moveTo(point[0], point[1]);
+            ctx.lineTo(point2[0], point2[1]);
+            ctx.stroke();
+          }
+          
+          if (this.tick >= this.reachTime) {
+            this.phase = "contemplate";
+            this.circleFinalSize = opts.fireworkCircleBaseSize + opts.fireworkCircleAddedSize * Math.random();
+            this.circleCompleteTime = (opts.fireworkCircleBaseTime + opts.fireworkCircleAddedTime * Math.random()) | 0;
+            this.circleCreating = true;
+            this.circleFading = false;
+            this.circleFadeTime = (opts.fireworkCircleFadeBaseTime + opts.fireworkCircleFadeAddedTime * Math.random()) | 0;
+            this.tick = 0;
+            this.tick2 = 0;
+            this.shards = [];
+            const shardCount = (opts.fireworkBaseShards + opts.fireworkAddedShards * Math.random()) | 0;
+            let angle = Tau / shardCount;
+            let cos = Math.cos(angle);
+            let sin = Math.sin(angle);
+            let xDir = 1, yDir = 0;
+            for (let i = 0; i < shardCount; ++i) {
+              const x1 = xDir;
+              xDir = xDir * cos - yDir * sin;
+              yDir = yDir * cos + x1 * sin;
+              this.shards.push(new Shard(this.x, this.y, xDir, yDir, this.alphaColor));
+            }
+          }
+        }
+      } 
+      else if (this.phase === "contemplate") {
+        ++this.tick;
+        
+        if (this.circleCreating) {
+          ++this.tick2;
+          const proportion = this.tick2 / this.circleCompleteTime;
+          const armonic = -Math.cos(proportion * Math.PI) / 2 + 0.5;
+          ctx.beginPath();
+          const lightVal = 50 + 50 * proportion;
+          const alpVal = proportion;
+          let col = this.lightAlphaColor.replace("light", lightVal.toString()).replace("alp", alpVal.toString());
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, armonic * this.circleFinalSize, 0, Tau);
+          ctx.fill();
+          if (this.tick2 > this.circleCompleteTime) {
+            this.tick2 = 0;
+            this.circleCreating = false;
+            this.circleFading = true;
+          }
+        } 
+        else if (this.circleFading) {
+          ctx.fillStyle = this.lightColor.replace("light", "70");
+          ctx.fillText(this.char, this.x + this.dx, this.y + this.dy);
+          ++this.tick2;
+          const proportion = this.tick2 / this.circleFadeTime;
+          const armonic = -Math.cos(proportion * Math.PI) / 2 + 0.5;
+          ctx.beginPath();
+          const fadeCol = this.lightAlphaColor.replace("light", "100").replace("alp", (1 - armonic).toString());
+          ctx.fillStyle = fadeCol;
+          ctx.arc(this.x, this.y, this.circleFinalSize, 0, Tau);
+          ctx.fill();
+          if (this.tick2 >= this.circleFadeTime) this.circleFading = false;
+        } 
+        else {
+          ctx.fillStyle = this.lightColor.replace("light", "70");
+          ctx.fillText(this.char, this.x + this.dx, this.y + this.dy);
+        }
+        
+        for (let i = 0; i < this.shards.length; ++i) {
+          this.shards[i].step();
+          if (!this.shards[i].alive) {
+            this.shards.splice(i,1);
+            --i;
+          }
+        }
+        
+        if (this.tick > opts.letterContemplatingWaitTime) {
+          this.phase = "balloon";
+          this.tick = 0;
+          this.spawning = true;
+          this.spawnTime = (opts.balloonSpawnTime * Math.random()) | 0;
+          this.inflating = false;
+          this.inflateTime = (opts.balloonBaseInflateTime + opts.balloonAddedInflateTime * Math.random()) | 0;
+          this.size = (opts.balloonBaseSize + opts.balloonAddedSize * Math.random()) | 0;
+          const rad = opts.balloonBaseRadian + opts.balloonAddedRadian * Math.random();
+          const vel = opts.balloonBaseVel + opts.balloonAddedVel * Math.random();
+          this.vx = Math.cos(rad) * vel;
+          this.vy = Math.sin(rad) * vel;
+          this.cx = this.x;
+          this.cy = this.y;
+        }
+      } 
+      else if (this.phase === "balloon") {
+        ctx.strokeStyle = this.lightColor.replace("light", "80");
+        
+        if (this.spawning) {
+          ++this.tick;
+          ctx.fillStyle = this.lightColor.replace("light", "70");
+          ctx.fillText(this.char, this.x + this.dx, this.y + this.dy);
+          if (this.tick >= this.spawnTime) {
+            this.tick = 0;
+            this.spawning = false;
+            this.inflating = true;
+          }
+        } 
+        else if (this.inflating) {
+          ++this.tick;
+          const proportion = this.tick / this.inflateTime;
+          const xPos = this.cx = this.x;
+          const yPos = this.cy = this.y - this.size * proportion;
+          ctx.fillStyle = this.alphaColor.replace("alp", proportion.toString());
+          ctx.beginPath();
+          generateBalloonPath(xPos, yPos, this.size * proportion);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(xPos, yPos);
+          ctx.lineTo(xPos, this.y);
+          ctx.stroke();
+          ctx.fillStyle = this.lightColor.replace("light", "70");
+          ctx.fillText(this.char, this.x + this.dx, this.y + this.dy);
+          if (this.tick >= this.inflateTime) {
+            this.tick = 0;
+            this.inflating = false;
+          }
+        } 
+        else {
+          this.cx += this.vx;
+          this.cy += this.vy + opts.upFlow;
+          ctx.fillStyle = this.color;
+          ctx.beginPath();
+          generateBalloonPath(this.cx, this.cy, this.size);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(this.cx, this.cy);
+          ctx.lineTo(this.cx, this.cy + this.size);
+          ctx.stroke();
+          ctx.fillStyle = this.lightColor.replace("light", "70");
+          ctx.fillText(this.char, this.cx + this.dx, this.cy + this.dy + this.size);
+          if (this.cy + this.size < -hh || this.cx < -hw || this.cx > hw || this.cy > hh + 200) {
+            this.phase = "done";
+          }
+        }
+      }
+    };
+    
+    // ----- Shard Class -----
+    function Shard(x, y, vx, vy, color) {
+      const vel = opts.fireworkShardBaseVel + opts.fireworkShardAddedVel * Math.random();
+      this.vx = vx * vel;
+      this.vy = vy * vel;
+      this.x = x;
+      this.y = y;
+      this.prevPoints = [[x, y]];
+      this.color = color;
+      this.alive = true;
+      this.size = opts.fireworkShardBaseSize + opts.fireworkShardAddedSize * Math.random();
+    }
+    
+    Shard.prototype.step = function () {
+      this.x += this.vx;
+      this.y += this.vy + opts.gravity;
+      if (this.prevPoints.length > opts.fireworkShardPrevPoints) this.prevPoints.shift();
+      this.prevPoints.push([this.x, this.y]);
+      const lineWidthProportion = this.size / this.prevPoints.length;
+      for (let k = 0; k < this.prevPoints.length - 1; ++k) {
+        const point = this.prevPoints[k];
+        const point2 = this.prevPoints[k+1];
+        ctx.strokeStyle = this.color.replace("alp", (k / this.prevPoints.length).toString());
+        ctx.lineWidth = k * lineWidthProportion;
+        ctx.beginPath();
+        ctx.moveTo(point[0], point[1]);
+        ctx.lineTo(point2[0], point2[1]);
+        ctx.stroke();
+      }
+      if (this.prevPoints[0][1] > hh + 100) this.alive = false;
+    };
+    
+    function generateBalloonPath(x, y, size) {
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(x - size/2, y - size/2, x - size/4, y - size, x, y - size);
+      ctx.bezierCurveTo(x + size/4, y - size, x + size/2, y - size/2, x, y);
+    }
+    
+    // animation loop
+    function animate() {
+      if (!canvas.isConnected) return;
+      ctx.fillStyle = "#111";
+      ctx.fillRect(0, 0, w, h);
+      ctx.save();
+      ctx.translate(hw, hh);
+      
+      let allDone = true;
+      for (let l = 0; l < letters.length; ++l) {
+        letters[l].step();
+        if (letters[l].phase !== "done") allDone = false;
+      }
+      
+      ctx.restore();
+      
+      if (allDone) {
+        for (let l = 0; l < letters.length; ++l) {
+          letters[l].reset();
+        }
+      }
+      animationId = requestAnimationFrame(animate);
+    }
+    
+    // Initialize everything
+    function init() {
+      resizeCanvas();
+      regenerateLetters();
+      if (animationId) cancelAnimationFrame(animationId);
+      animate();
+    }
+    
+    // resize handler: reinit dimensions and letters smoothly
+    let resizeTimeout;
+    window.addEventListener("resize", function() {
+      clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => {
+        resizeCanvas();
+        // we need to keep letters valid with new center; regenerate without breaking the loop?
+        // cancel current animation, reinit letters then continue
+        if (animationId) {
+          cancelAnimationFrame(animationId);
+        }
+        regenerateLetters();
+        animate();
+      }, 100);
+    });
+    
+    // start everything
+    init();
+  })();
+</script>
+</body>
+</html>
